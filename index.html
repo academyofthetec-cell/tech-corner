@@ -84,7 +84,7 @@ var SHOP = "Tech Corner";
 
 if (location.hash === "#reset") localStorage.removeItem("shop_conn");
 try { var ov = JSON.parse(localStorage.getItem("shop_conn") || "null"); if (ov && ov.url && ov.key) { SUPABASE_URL = ov.url; SUPABASE_KEY = ov.key; } } catch (e) {}
-var sb = null, products = [], cart = {}, cat = "All", searchQ = "", sortBy = "default", me = null, btns = [];
+var sb = null, products = [], cart = {}, cat = "All", searchQ = "", sortBy = "default", me = null, btns = [], refreshShopGrid = null;
 var app = document.getElementById("app");
 var ok = SUPABASE_URL.indexOf("http") === 0;
 if (ok && window.supabase) sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -136,6 +136,7 @@ function topbar(sub){
 
 /* ---------- LOGIN ---------- */
 function loginView(){
+  refreshShopGrid = null;
   app.innerHTML = "";
   var wrap = el("div", {class:"lg"});
   wrap.innerHTML = "<svg viewBox='0 0 800 1000' preserveAspectRatio='xMidYMid slice' aria-hidden='true'><path d='M0 0H520C300 60 120 160 0 380Z' fill='#1c3f94'/><path d='M0 0H430C250 70 90 170 0 300Z' fill='#0b72c7'/><path d='M800 1000V620C640 760 520 900 330 1000Z' fill='#1c2f86'/><path d='M800 1000V740C700 830 600 920 500 1000Z' fill='#0b72c7'/></svg>";
@@ -170,7 +171,7 @@ function loginView(){
 
 /* ---------- CUSTOMER SHOP ---------- */
 function shopView(){
-  app.innerHTML = ""; btns = [];
+  app.innerHTML = ""; btns = []; refreshShopGrid = null;
   app.appendChild(topbar("Pick what you want and send your order on WhatsApp."));
   var w = el("div", {class:"wrap"}); app.appendChild(w);
   if (!ok || !sb) { w.appendChild(el("p", {class:"msg", text:"Shop is not set up yet. Add the Supabase URL and key in the file settings."})); return; }
@@ -183,10 +184,23 @@ function shopView(){
     sortSel.appendChild(o);
   });
 
-  var cats = ["All"].concat(products.map(function(p){return p.category}).filter(function(v,i,a){return v && a.indexOf(v) === i}));
   var chips = el("div", {class:"chips"});
   var grid = el("div", {class:"grid"});
   var emptyMsg = el("p", {class:"msg"});
+
+  function renderChips(){
+    var cats = ["All"].concat(products.map(function(p){return p.category}).filter(function(v,i,a){return v && a.indexOf(v) === i}));
+    if (cats.indexOf(cat) === -1) cat = "All";
+    chips.innerHTML = "";
+    cats.forEach(function(c){
+      var chBtn = el("button", {text:c, "aria-pressed":String(c === cat), onclick:function(){
+        cat = c;
+        Array.prototype.forEach.call(chips.children, function(node){ node.setAttribute("aria-pressed", String(node.textContent === cat)); });
+        renderGrid();
+      }});
+      chips.appendChild(chBtn);
+    });
+  }
 
   function renderGrid(){
     btns = [];
@@ -220,18 +234,12 @@ function shopView(){
     sum();
   }
 
+  refreshShopGrid = function(){ renderChips(); renderGrid(); };
+
   searchInp.oninput = function(){ searchQ = searchInp.value; renderGrid(); };
   sortSel.onchange = function(){ sortBy = sortSel.value; renderGrid(); };
 
-  cats.forEach(function(c){
-    var chBtn = el("button", {text:c, "aria-pressed":String(c === cat), onclick:function(){
-      cat = c;
-      Array.prototype.forEach.call(chips.children, function(node){ node.setAttribute("aria-pressed", String(node.textContent === cat)); });
-      renderGrid();
-    }});
-    chips.appendChild(chBtn);
-  });
-
+  renderChips();
   w.appendChild(el("div", {class:"toolbar"}, [searchInp, sortSel]));
   w.appendChild(chips);
   w.appendChild(emptyMsg);
@@ -243,7 +251,7 @@ function shopView(){
 }
 function byId(id){ return products.filter(function(p){return String(p.id) === String(id)})[0]; }
 function sum(){
-  var n = 0, t = 0, l = document.getElementById("list"); l.innerHTML = "";
+  var n = 0, t = 0, l = document.getElementById("list"); if (!l) return; l.innerHTML = "";
   Object.keys(cart).forEach(function(id){ var p = byId(id); if (!p) { delete cart[id]; return; }
     var q = cart[id]; n += q; t += q * p.price;
     l.appendChild(el("button", {text:p.name + " × " + q + "  ✕", "aria-label":"Remove one " + p.name, onclick:function(){ cart[id]--; if (!cart[id]) delete cart[id]; sum(); }})); });
@@ -261,6 +269,7 @@ function sendOrder(){
 
 /* ---------- SELLER / ADMIN ---------- */
 function managePanel(){
+  refreshShopGrid = null;
   app.innerHTML = "";
   app.appendChild(topbar(me.role === "admin" ? "Admin panel" : "Seller panel"));
   var w = el("div", {class:"wrap"}); app.appendChild(w);
@@ -365,7 +374,34 @@ function managePanel(){
       el("button", {class:"btn alt", text:"Use values from file", onclick:function(){ localStorage.removeItem("shop_conn"); location.reload(); }})])]));
   find();
 }
+
 route();
+
+const REFRESH_INTERVAL_MS = 12000; // 10000 (10s) - 15000 (15s) අතර
+let autoRefreshTimer = null;
+
+async function refreshInterfaceData() {
+  if (!ok || !sb || document.hidden) return;
+
+  const activeTag = document.activeElement?.tagName;
+  if (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") return;
+
+  try {
+    await load();
+    if (typeof refreshShopGrid === "function") {
+      refreshShopGrid();
+    }
+  } catch (err) {
+    console.error("Auto-refresh failed:", err);
+  }
+}
+
+function startAutoRefresh() {
+  if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+  autoRefreshTimer = setInterval(refreshInterfaceData, REFRESH_INTERVAL_MS);
+}
+
+startAutoRefresh();
 </script>
 </body>
 </html>
